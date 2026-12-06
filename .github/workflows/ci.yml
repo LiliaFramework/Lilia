@@ -191,7 +191,7 @@ jobs:
           python3 scripts/generate_docs.py compatibility --force
           python3 scripts/generate_docs.py about --force
       - run: |
-          python3 scripts/remove_comments.py gamemode
+          python3 remove_comments.py gamemode
       - if: ${{ steps.skip_docs_regen.outputs.present != 'true' }}
         run: |
           echo "=== Fetching Modules Documentation ==="
@@ -384,7 +384,7 @@ jobs:
            python3 scripts/generate_docs.py compatibility --force
            python3 scripts/generate_docs.py about --force
       - run: |
-           python3 scripts/remove_comments.py gamemode
+          python3 remove_comments.py gamemode
       - if: ${{ steps.skip_docs_regen.outputs.present != 'true' }}
         run: |
           echo "=== Fetching Modules Documentation ==="
@@ -425,6 +425,16 @@ jobs:
       - if: ${{ steps.skip_docs_regen.outputs.present == 'true' }}
         run: |
           echo "Skipping documentation regeneration because .skip-docs-regeneration is present."
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: documentation/docs/tools/derma_generator/source/package-lock.json
+      - name: Build Derma Generator
+        run: |
+          npm ci --prefix documentation/docs/tools/derma_generator/source
+          npm --prefix documentation/docs/tools/derma_generator/source run build:docs
+          rm -rf documentation/docs/tools/derma_generator/source/node_modules
       - uses: actions/checkout@v7
         with:
           repository: LiliaFramework/LiliaFramework.github.io
