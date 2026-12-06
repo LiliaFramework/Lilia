@@ -425,12 +425,14 @@ jobs:
       - if: ${{ steps.skip_docs_regen.outputs.present == 'true' }}
         run: |
           echo "Skipping documentation regeneration because .skip-docs-regeneration is present."
-      - uses: actions/setup-node@v7
+      - if: ${{ steps.skip_docs_regen.outputs.present != 'true' }}
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: npm
           cache-dependency-path: documentation/docs/tools/derma_generator/source/package-lock.json
-      - name: Build Derma Generator
+      - if: ${{ steps.skip_docs_regen.outputs.present != 'true' }}
+        name: Build Derma Generator
         run: |
           npm ci --prefix documentation/docs/tools/derma_generator/source
           npm --prefix documentation/docs/tools/derma_generator/source run build:docs
