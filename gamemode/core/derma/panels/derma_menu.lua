@@ -89,7 +89,25 @@ function PANEL:Init()
     end
 end
 
+function PANEL:SetQuickStyle(title)
+    self.quickTitle = title
+    self:DockPadding(8, 36, 8, 8)
+    self:UpdateSize()
+end
+
 function PANEL:Paint(w, h)
+    if self.quickTitle then
+        draw.RoundedBox(6, 0, 0, w, h, Color(24, 27, 31, 248))
+        surface.SetDrawColor(255, 255, 255, 24)
+        surface.DrawOutlinedRect(0, 0, w, h, 1)
+        surface.SetDrawColor(ColorAlpha(lia.color.theme.theme, 200))
+        surface.DrawRect(0, 10, 2, 16)
+        draw.SimpleText(self.quickTitle, "LiliaFont.16", 14, 18, lia.color.theme.theme, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        surface.SetDrawColor(255, 255, 255, 22)
+        surface.DrawRect(10, 32, w - 20, 1)
+        return
+    end
+
     local windowShadow = lia.color.theme and lia.color.theme.window_shadow or Color(18, 32, 32, 90)
     local backgroundPanel = lia.color.theme and lia.color.theme.background_panelpopup or Color(20, 28, 28)
     local accentColor = lia.color.theme.theme
@@ -111,10 +129,11 @@ function PANEL:AddOption(text, func, icon, optData)
     option:SetText("")
     option:Dock(TOP)
     option:DockMargin(2, 2, 2, 0)
-    option:SetTall(26)
-    option.sumTall = 28
+    option:SetTall(self.quickTitle and 30 or 26)
+    option.sumTall = self.quickTitle and 32 or 28
     option.Icon = icon
     option.Text = text
+    option._quickMenu = self.quickTitle and self or nil
     option.Func = func
     option.OnMousePressed = function(_, keyCode) if keyCode == MOUSE_LEFT then option:DoClick() end end
     option.IconWidth = icon and 16 or 0
@@ -246,6 +265,7 @@ function PANEL:AddOption(text, func, icon, optData)
         submenu:SetVisible(false)
         submenu:SetZPos(10000)
         option._submenu = submenu
+        if IsValid(self._quickMenu) then submenu:SetQuickStyle(self.Text:upper()) end
         option._submenu_open = false
         option.OnRemove = function()
             if IsValid(submenu) then
@@ -268,8 +288,16 @@ function PANEL:AddOption(text, func, icon, optData)
             local x, y = parentX, parentY
             if parentX + submenuWidth > screenWidth - 10 then x = parentX - submenuWidth - self:GetWide() end
             if parentY + submenuHeight > screenHeight - 10 then y = parentY - submenuHeight + self:GetTall() end
-            if y < 10 then y = 10 end
-            if x < 10 then x = 10 end
+            if IsValid(self._quickMenu) then
+                local menuX = self._quickMenu:LocalToScreen(0, 0)
+                x = menuX + self._quickMenu:GetWide() + 8
+                if x + submenuWidth > screenWidth - 16 then x = menuX - submenuWidth - 8 end
+                x = math.Clamp(x, 16, math.max(16, screenWidth - submenuWidth - 16))
+                y = math.Clamp(parentY, 16, math.max(16, screenHeight - submenuHeight - 16))
+            else
+                if y < 10 then y = 10 end
+                if x < 10 then x = 10 end
+            end
             submenu:SetPos(x, y)
             submenu:MakePopup()
             submenu:SetVisible(true)
@@ -357,6 +385,43 @@ function PANEL:AddOption(text, func, icon, optData)
         local textColor = lia.color.theme and lia.color.theme.text or Color(210, 235, 235)
         local bgColor = Color(25, 28, 35, 250)
         local accentColor = lia.color.theme.theme
+        if IsValid(pnl._quickMenu) then
+            local active = pnl:IsHovered() or pnl._submenu_open
+            if active then
+                draw.RoundedBox(4, 0, 0, w, h, ColorAlpha(accentColor, 40))
+                surface.SetDrawColor(ColorAlpha(accentColor, 220))
+                surface.DrawRect(0, 5, 2, h - 10)
+            end
+
+            if IsValid(pnl.m_Image) then
+                pnl.m_Image:SetImageColor(Color(190, 195, 203))
+                pnl.m_Image:SetPos(10, math.floor((h - 16) * 0.5))
+                pnl.m_Image:SetSize(16, 16)
+            end
+
+            local textX = pnl.Icon and 36 or 10
+            local available = math.max(0, w - textX - 30)
+            if pnl._quickTextWidth ~= available or pnl._quickTextSource ~= pnl.Text then
+                surface.SetFont("LiliaFont.18")
+                local text = pnl.Text
+                if surface.GetTextSize(text) > available then
+                    while text ~= "" and surface.GetTextSize(text .. "…") > available do
+                        text = utf8.sub(text, 1, -2)
+                    end
+                    text = text .. "…"
+                end
+                pnl._quickTextWidth = available
+                pnl._quickTextSource = pnl.Text
+                pnl._quickText = text
+            end
+            draw.SimpleText(pnl._quickText, "LiliaFont.18", textX, h * 0.5, textColor, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            if pnl._submenu then
+                surface.SetDrawColor(active and accentColor or textColor)
+                surface.DrawLine(w - 17, h * 0.5 - 4, w - 13, h * 0.5)
+                surface.DrawLine(w - 13, h * 0.5, w - 17, h * 0.5 + 4)
+            end
+            return
+        end
         local hovered = pnl:IsHovered()
         local selected = pnl._isChecked == true
         local base = ColorAlpha(bgColor, 185)
@@ -525,7 +590,7 @@ function PANEL:GetAllSubMenus()
 end
 
 function PANEL:UpdateSize()
-    local height = 16
+    local height = self.quickTitle and 44 or 16
     for _, item in ipairs(self.Items) do
         if IsValid(item) then height = height + item.sumTall end
     end
@@ -533,6 +598,10 @@ function PANEL:UpdateSize()
     local iconExtra = self.MaxIconWidth > 0 and (self.MaxIconWidth + 8) or 0
     local maxWidth = math.max(200, self.MaxTextWidth + 60 + iconExtra)
     local limit = self.maxHeight or (ScrH() * 0.8)
+    if self.quickTitle then
+        maxWidth = math.min(math.max(260, self.MaxTextWidth + 88), 420, math.max(1, ScrW() - 32))
+        limit = math.min(limit, math.max(1, ScrH() - 32))
+    end
     if height > limit then
         if not self._usingScroll then
             self._usingScroll = true
