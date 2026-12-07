@@ -2769,13 +2769,34 @@ local function PopulateQuickAdminStickMenu(menu, node, root, target)
 
     table.sort(node.actions, function(a, b) return a.name < b.name end)
     for _, action in ipairs(node.actions) do
-        menu:AddOption(action.name, function()
+        local option = menu:AddOption(action.name, function()
             if not IsValid(root) then return end
             root:Remove()
             ExecuteQuickAdminStickAction(target, action)
         end, action.icon or "icon16/page.png")
+        option.OnCursorEntered = function()
+            for _, sibling in ipairs(menu.Items) do
+                if IsValid(sibling) and sibling.CloseSubMenu then sibling:CloseSubMenu() end
+            end
+        end
     end
 end
+
+local quickCategoryGroups = {
+    ["player info"] = "Player Information",
+    ["player information"] = "Player Information",
+    ["player state"] = "Player Information",
+    attributes = "Character",
+    ["character editing"] = "Character",
+    ["character info"] = "Character",
+    ["character management"] = "Character",
+    ["character discipline"] = "Moderation",
+    ["player punishment"] = "Moderation",
+    warnings = "Moderation",
+    recognition = "Utilities",
+    tickets = "Utilities",
+    vendors = "Utilities"
+}
 
 local function OpenQuickAdminStickMenu(target, actions)
     if target:IsPlayer() then AddQuickAdminStickPlayerActions(target, actions) end
@@ -2787,7 +2808,8 @@ local function OpenQuickAdminStickMenu(target, actions)
     for _, action in ipairs(actions) do
         if action.name ~= "" and isfunction(action.callback) then
             local node = tree
-            for _, category in ipairs(action.path or {}) do
+            for index, category in ipairs(action.path or {}) do
+                if index == 1 then category = quickCategoryGroups[category:lower()] or category end
                 if category ~= "" then
                     node.children[category] = node.children[category] or {
                         children = {},
@@ -2808,7 +2830,10 @@ local function OpenQuickAdminStickMenu(target, actions)
         return
     end
 
+    local cursorX, cursorY = gui.MouseX(), gui.MouseY()
+    if not vgui.CursorVisible() then cursorX, cursorY = ScrW() * 0.5, ScrH() * 0.5 end
     local menu = lia.derma.dermaMenu()
+    menu:SetQuickStyle("QUICK MODE")
     AdminStickMenu = menu
     AdminStickIsOpen = true
     AdminStickMenuPositionCache = nil
@@ -2843,7 +2868,9 @@ local function OpenQuickAdminStickMenu(target, actions)
     end
 
     PopulateQuickAdminStickMenu(menu, tree, menu, target)
-    menu:Open(gui.MouseX(), gui.MouseY())
+    local x = cursorX + 16
+    if x + menu:GetWide() > ScrW() - 16 then x = cursorX - menu:GetWide() - 16 end
+    menu:Open(math.Clamp(x, 16, math.max(16, ScrW() - menu:GetWide() - 16)), math.Clamp(cursorY - menu:GetTall() * 0.5, 16, math.max(16, ScrH() - menu:GetTall() - 16)))
 end
 
 function MODULE:OpenAdminStickUI(tgt, quick)
