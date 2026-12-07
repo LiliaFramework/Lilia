@@ -2774,6 +2774,7 @@ local function PopulateQuickAdminStickMenu(menu, node, root, target)
             root:Remove()
             ExecuteQuickAdminStickAction(target, action)
         end, action.icon or "icon16/page.png")
+
         option.OnCursorEntered = function()
             for _, sibling in ipairs(menu.Items) do
                 if IsValid(sibling) and sibling.CloseSubMenu then sibling:CloseSubMenu() end

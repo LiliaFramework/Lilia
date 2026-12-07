@@ -298,6 +298,7 @@ function PANEL:AddOption(text, func, icon, optData)
                 if y < 10 then y = 10 end
                 if x < 10 then x = 10 end
             end
+
             submenu:SetPos(x, y)
             submenu:MakePopup()
             submenu:SetVisible(true)
@@ -408,12 +409,15 @@ function PANEL:AddOption(text, func, icon, optData)
                     while displayText ~= "" and surface.GetTextSize(displayText .. "…") > available do
                         displayText = utf8.sub(displayText, 1, -2)
                     end
+
                     displayText = displayText .. "…"
                 end
+
                 pnl._quickTextWidth = available
                 pnl._quickTextSource = pnl.Text
                 pnl._quickText = displayText
             end
+
             draw.SimpleText(pnl._quickText, "LiliaFont.18", textX, h * 0.5, textColor, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
             if pnl._submenu then
                 surface.SetDrawColor(active and accentColor or textColor)
@@ -422,6 +426,7 @@ function PANEL:AddOption(text, func, icon, optData)
             end
             return
         end
+
         local hovered = pnl:IsHovered()
         local selected = pnl._isChecked == true
         local base = ColorAlpha(bgColor, 185)
@@ -602,6 +607,7 @@ function PANEL:UpdateSize()
         maxWidth = math.min(math.max(260, self.MaxTextWidth + 88), 420, math.max(1, ScrW() - 32))
         limit = math.min(limit, math.max(1, ScrH() - 32))
     end
+
     if height > limit then
         if not self._usingScroll then
             self._usingScroll = true

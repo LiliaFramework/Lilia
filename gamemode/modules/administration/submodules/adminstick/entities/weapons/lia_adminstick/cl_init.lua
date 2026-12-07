@@ -407,8 +407,10 @@ function SWEP:DrawHUD()
         for _, row in ipairs(rows) do
             if row.label ~= "Model" and row.label ~= "Nickname" and row.section ~= "Information" then compactRows[#compactRows + 1] = row end
         end
+
         rows = compactRows
     end
+
     if #rows > 0 then
         rows[#rows + 1] = {
             divider = true
