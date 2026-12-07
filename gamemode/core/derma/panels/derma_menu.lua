@@ -403,16 +403,16 @@ function PANEL:AddOption(text, func, icon, optData)
             local available = math.max(0, w - textX - 30)
             if pnl._quickTextWidth ~= available or pnl._quickTextSource ~= pnl.Text then
                 surface.SetFont("LiliaFont.18")
-                local text = pnl.Text
-                if surface.GetTextSize(text) > available then
-                    while text ~= "" and surface.GetTextSize(text .. "…") > available do
-                        text = utf8.sub(text, 1, -2)
+                local displayText = pnl.Text
+                if surface.GetTextSize(displayText) > available then
+                    while displayText ~= "" and surface.GetTextSize(displayText .. "…") > available do
+                        displayText = utf8.sub(displayText, 1, -2)
                     end
-                    text = text .. "…"
+                    displayText = displayText .. "…"
                 end
                 pnl._quickTextWidth = available
                 pnl._quickTextSource = pnl.Text
-                pnl._quickText = text
+                pnl._quickText = displayText
             end
             draw.SimpleText(pnl._quickText, "LiliaFont.18", textX, h * 0.5, textColor, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
             if pnl._submenu then
