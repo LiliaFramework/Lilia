@@ -424,6 +424,7 @@ function MENU:openItemActionMenu(item)
         if lia.DevMode then lia.debug("[Item Menu]", item.uniqueID, item:getID(), "no available actions") end
         return
     end
+
     local menu = lia.derma.dermaMenu()
     for _, actionInfo in ipairs(actions) do
         local actionKey = actionInfo.key

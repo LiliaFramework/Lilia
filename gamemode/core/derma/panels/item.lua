@@ -111,6 +111,7 @@ function PANEL:openActionMenu()
                 if lia.DevMode then lia.debug("[Item Action]", itemTable.uniqueID, itemTable:getID(), k, "missing multiOptions") end
                 return
             end
+
             for optionKey, optionFunc in pairs(options) do
                 if isfunction(optionFunc) then
                     local subOption = {
@@ -127,6 +128,7 @@ function PANEL:openActionMenu()
                             continue
                         end
                     end
+
                     local subOption = {
                         name = optionFunc.name or optionKey,
                         onRun = optionFunc[1] or optionFunc.onRun,
