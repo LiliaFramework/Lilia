@@ -359,7 +359,7 @@ function SWEP:GetDebugHUDInfo()
     return "Debug Mode", buildDebugHUDRows(client)
 end
 
-local function drawTopRightModeHUD(title, rows)
+local function drawTopRightModeHUD(title, rows, compact)
     lia.derma.drawBoxWithText(nil, ScrW() - 24, 24, {
         title = title,
         rows = rows,
@@ -368,8 +368,9 @@ local function drawTopRightModeHUD(title, rows)
         textAlignX = TEXT_ALIGN_RIGHT,
         textAlignY = TEXT_ALIGN_TOP,
         backgroundColor = Color(25, 28, 35, 235),
-        borderRadius = 12,
-        padding = 18,
+        borderRadius = compact and 6 or 12,
+        padding = compact and 12 or 18,
+        maxWidth = compact and math.min(340, ScrW() - 48) or nil,
         blur = {
             enabled = true,
             amount = 4,
@@ -377,7 +378,7 @@ local function drawTopRightModeHUD(title, rows)
             alpha = 200
         },
         shadow = {
-            enabled = true,
+            enabled = not compact,
             offsetX = 12,
             offsetY = 12,
             color = Color(0, 0, 0, 170)
@@ -401,6 +402,13 @@ function SWEP:DrawHUD()
     if mode ~= "admin" and mode ~= "quick" then return end
     local _, entityRows = self:GetAdminStickHUDInfo()
     local rows = entityRows or {}
+    if mode == "quick" then
+        local compactRows = {}
+        for _, row in ipairs(rows) do
+            if row.label ~= "Model" and row.label ~= "Nickname" and row.section ~= "Information" then compactRows[#compactRows + 1] = row end
+        end
+        rows = compactRows
+    end
     if #rows > 0 then
         rows[#rows + 1] = {
             divider = true
@@ -409,10 +417,10 @@ function SWEP:DrawHUD()
 
     rows[#rows + 1] = {
         label = "Reload",
-        value = ("Reload: Switch tool section"):gsub("^.-:%s*", "")
+        value = mode == "quick" and IsValid(AdminStickMenu) and "Close menu" or "Switch tool section"
     }
 
-    drawTopRightModeHUD(mode == "quick" and "Quick Mode" or "Administrative Mode", rows)
+    drawTopRightModeHUD(mode == "quick" and "Quick Mode" or "Administrative Mode", rows, mode == "quick")
 end
 
 function SWEP:GetAdminStickHUDInfo()
