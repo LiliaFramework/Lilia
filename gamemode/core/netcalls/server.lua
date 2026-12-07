@@ -748,8 +748,12 @@ net.Receive("liaInvAct", function(_, client)
     local action = net.ReadString()
     local rawItem = net.ReadType()
     local data = net.ReadType()
+    lia.debug("[WW2RP EQUIP DEBUG] server received", "client=", IsValid(client) and client:Nick() or "invalid", "action=", action, "rawItem=", tostring(rawItem), "data=", tostring(data))
     local character = client:getChar()
-    if not character then return end
+    if not character then
+        lia.debug("[WW2RP EQUIP DEBUG] blocked", "reason=no character")
+        return
+    end
     local entity
     local item
     if isentity(rawItem) then
@@ -762,19 +766,31 @@ net.Receive("liaInvAct", function(_, client)
         item = lia.item.instances[rawItem]
     end
 
-    if not item then return end
+    if not item then
+        lia.debug("[WW2RP EQUIP DEBUG] blocked", "reason=item not found")
+        return
+    end
+
+    lia.debug("[WW2RP EQUIP DEBUG] item resolved", "itemID=", item:getID(), "uniqueID=", item.uniqueID, "invID=", tostring(item.invID), "equip=", item:getData("equip", false))
     local inventory = lia.inventory.instances[item.invID]
     if inventory then
-        local ok = inventory:canAccess("item", {
+        local ok, reason = inventory:canAccess("item", {
             client = client,
             item = item,
             entity = entity,
             action = action
         })
 
-        if not ok then return end
+        lia.debug("[WW2RP EQUIP DEBUG] inventory access", "invID=", tostring(inventory:getID()), "type=", tostring(inventory.typeID), "ownerChar=", tostring(inventory:getData("char")), "ok=", tostring(ok), "reason=", tostring(reason))
+        if not ok then
+            lia.debug("[WW2RP EQUIP DEBUG] blocked", "reason=inventory access")
+            return
+        end
+    else
+        lia.debug("[WW2RP EQUIP DEBUG] inventory missing", "invID=", tostring(item.invID))
     end
 
+    lia.debug("[WW2RP EQUIP DEBUG] calling item interact", "action=", action)
     item:interact(action, client, entity, data)
 end)
 

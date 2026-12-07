@@ -76,6 +76,7 @@ local function buildActionFunc(action, actionIndex, itemTable, sub, optionKey)
         end
 
         if send ~= false then
+            lia.debug("[WW2RP EQUIP DEBUG] client sending", "action=", actionIndex, "itemID=", itemTable:getID(), "uniqueID=", itemTable.uniqueID, "equip=", itemTable:getData("equip", false))
             net.Start("liaInvAct")
             net.WriteString(actionIndex)
             net.WriteType(itemTable.id)
