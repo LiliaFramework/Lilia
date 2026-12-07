@@ -754,6 +754,7 @@ net.Receive("liaInvAct", function(_, client)
         lia.debug("[WW2RP EQUIP DEBUG] blocked", "reason=no character")
         return
     end
+
     local entity
     local item
     if isentity(rawItem) then
