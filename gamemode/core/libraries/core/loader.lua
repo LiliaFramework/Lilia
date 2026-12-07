@@ -338,7 +338,7 @@ end
 
 function lia.loader.includeLibraryItems(path)
     path = path:gsub("\\", "/")
-    local libraryPath = path:match("^(.-)/core%.lua$")
+    local libraryPath = path:match("^(.-)/core%.lua$") or path:match("^(.-/libraries/core/[^/]+)%.lua$") or path:match("^(.-/libraries/compatibility/[^/]+)/[^/]+%.lua$")
     local itemsPath = libraryPath and libraryPath .. "/items"
     if itemsPath and file.IsDir(itemsPath, "LUA") then lia.item.loadFromDir(itemsPath) end
 end
