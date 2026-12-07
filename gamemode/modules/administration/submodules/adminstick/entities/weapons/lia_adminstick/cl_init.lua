@@ -298,11 +298,8 @@ SWEP:RegisterMode("admin", {
 
 local quickMode = table.Copy(SWEP:GetModeDefinition("admin"))
 quickMode.name = function() return "Quick Mode" end
-quickMode.CanUse = function(client)
-    return IsValid(client) and (client:hasPrivilege("alwaysSpawnAdminStick") or client:isStaffOnDuty())
-end
+quickMode.CanUse = function(client) return IsValid(client) and (client:hasPrivilege("alwaysSpawnAdminStick") or client:isStaffOnDuty()) end
 SWEP:RegisterMode("quick", quickMode)
-
 SWEP:RegisterMode("map_configurer", {
     name = function() return "World Configuration" end,
     CanUse = canUseMapConfigurer,
@@ -479,6 +476,7 @@ function SWEP:Reload()
 
         if self:CycleMode() then return end
     end
+
     local _, mode = self:GetActiveMode()
     if mode and mode.Reload then mode.Reload(self, client) end
 end

@@ -2659,12 +2659,14 @@ local function ExecuteQuickAdminStickAction(target, action)
                     LocalPlayer():notifyError("Missing argument: " .. definition.name)
                     return
                 end
+
                 missingOptional = missingOptional or definition.name
             else
                 if missingOptional then
                     LocalPlayer():notifyError("Fill in " .. missingOptional .. " before " .. definition.name .. ".")
                     return
                 end
+
                 arguments[#arguments + 1] = tostring(value)
             end
         end
@@ -2689,11 +2691,13 @@ local function ExecuteQuickAdminStickAction(target, action)
                 local success, result = pcall(options, LocalPlayer(), targetArg ~= "" and {targetArg} or {})
                 options = success and result or nil
             end
+
             if istable(options) then
                 local choices = {}
                 for key, value in pairs(options) do
                     choices[#choices + 1] = {isnumber(key) and tostring(value) or tostring(key), value}
                 end
+
                 table.sort(choices, function(a, b) return a[1] < b[1] end)
                 fieldType = {"table", choices}
             else
@@ -2706,21 +2710,13 @@ local function ExecuteQuickAdminStickAction(target, action)
         fields[#fields + 1] = {definition.name, fieldType, definition.optional}
     end
 
-    lia.derma.requestArguments(action.name, fields, function(success, values)
-        if success and values then execute(values) end
-    end)
+    lia.derma.requestArguments(action.name, fields, function(success, values) if success and values then execute(values) end end)
 end
 
 local function AddQuickAdminStickPlayerActions(target, actions)
     local client = LocalPlayer()
     local character = target:getChar()
-    local information = {
-        {"Copy SteamID", not target:IsBot() and target:SteamID()},
-        {"Copy SteamID64", not target:IsBot() and target:SteamID64()},
-        {"Copy Character ID", character and character:getID()},
-        {"Copy Model", target:GetModel()}
-    }
-
+    local information = {{"Copy SteamID", not target:IsBot() and target:SteamID()}, {"Copy SteamID64", not target:IsBot() and target:SteamID64()}, {"Copy Character ID", character and character:getID()}, {"Copy Model", target:GetModel()}}
     for _, entry in ipairs(information) do
         if entry[2] and entry[2] ~= "" and entry[2] ~= "BOT" then
             actions[#actions + 1] = {
@@ -2733,11 +2729,7 @@ local function AddQuickAdminStickPlayerActions(target, actions)
     end
 
     if not character then return end
-    for _, operation in ipairs({
-        {"plywhitelist", "manageWhitelists", "Whitelists", "Add", "icon16/group_add.png", false},
-        {"plyunwhitelist", "manageWhitelists", "Whitelists", "Remove", "icon16/group_delete.png", false},
-        {"plytransfer", "manageTransfers", "Faction Transfer", nil, "icon16/group.png", true}
-    }) do
+    for _, operation in ipairs({{"plywhitelist", "manageWhitelists", "Whitelists", "Add", "icon16/group_add.png", false}, {"plyunwhitelist", "manageWhitelists", "Whitelists", "Remove", "icon16/group_delete.png", false}, {"plytransfer", "manageTransfers", "Faction Transfer", nil, "icon16/group.png", true}}) do
         if client:hasPrivilege(operation[2]) and lia.command.hasAccess(client, operation[1]) then
             for _, faction in ipairs(collectAdminStickFactions(operation[6])) do
                 if operation[1] ~= "plytransfer" or faction.index ~= character:getFaction() then
@@ -2745,11 +2737,7 @@ local function AddQuickAdminStickPlayerActions(target, actions)
                         name = faction.name or faction.uniqueID,
                         path = {"Character Management", operation[3], operation[4]},
                         icon = operation[5],
-                        callback = function()
-                            if canUseQuickAdminStick(target) and LocalPlayer():hasPrivilege(operation[2]) and lia.command.hasAccess(LocalPlayer(), operation[1]) then
-                                lia.command.send(operation[1], GetIdentifier(target), faction.uniqueID)
-                            end
-                        end
+                        callback = function() if canUseQuickAdminStick(target) and LocalPlayer():hasPrivilege(operation[2]) and lia.command.hasAccess(LocalPlayer(), operation[1]) then lia.command.send(operation[1], GetIdentifier(target), faction.uniqueID) end end
                     }
                 end
             end
@@ -2759,20 +2747,23 @@ end
 
 local function PopulateQuickAdminStickMenu(menu, node, root, target)
     local names = {}
-    for name in pairs(node.children) do names[#names + 1] = name end
+    for name in pairs(node.children) do
+        names[#names + 1] = name
+    end
+
     table.sort(names)
     for _, name in ipairs(names) do
         local child = node.children[name]
         local submenu, option = menu:AddSubMenu(name, nil, GetIconForCategory(name))
-        submenu:SetDeferredBuild(function(panel)
-            PopulateQuickAdminStickMenu(panel, child, root, target)
-        end)
+        submenu:SetDeferredBuild(function(panel) PopulateQuickAdminStickMenu(panel, child, root, target) end)
         option.OnCursorEntered = function(panel)
             for _, sibling in ipairs(menu.Items) do
                 if IsValid(sibling) and sibling ~= panel and sibling.CloseSubMenu then sibling:CloseSubMenu() end
             end
+
             if not panel:IsSubMenuOpen() then panel:OpenSubMenu() end
         end
+
         option.DoClick = function() option:OnCursorEntered() end
     end
 
@@ -2788,16 +2779,25 @@ end
 
 local function OpenQuickAdminStickMenu(target, actions)
     if target:IsPlayer() then AddQuickAdminStickPlayerActions(target, actions) end
-    local tree = {children = {}, actions = {}}
+    local tree = {
+        children = {},
+        actions = {}
+    }
+
     for _, action in ipairs(actions) do
         if action.name ~= "" and isfunction(action.callback) then
             local node = tree
             for _, category in ipairs(action.path or {}) do
                 if category ~= "" then
-                    node.children[category] = node.children[category] or {children = {}, actions = {}}
+                    node.children[category] = node.children[category] or {
+                        children = {},
+                        actions = {}
+                    }
+
                     node = node.children[category]
                 end
             end
+
             node.actions[#node.actions + 1] = action
         end
     end
@@ -2860,8 +2860,10 @@ function MODULE:OpenAdminStickUI(tgt, quick)
                 end
             end
         end
+
         if not supported then return end
     end
+
     local hasAlwaysSpawnAdminStick = cl:hasPrivilege("alwaysSpawnAdminStick")
     local isStaffOnDuty = cl:isStaffOnDuty()
     local permission = hasAlwaysSpawnAdminStick or isStaffOnDuty
