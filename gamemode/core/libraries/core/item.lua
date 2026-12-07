@@ -20,6 +20,25 @@ lia.item.WeaponsBlackList = lia.item.WeaponsBlackList or {
     lia_keys = true
 }
 
+function lia.item.canShowAction(item, actionKey, action, diagnostics)
+    local canRun, reason = hook.Run("CanRunItemAction", item, actionKey)
+    if canRun == false then
+        if diagnostics and lia.DevMode then lia.debug("[Item Action]", item.uniqueID, item:getID(), actionKey, "blocked by CanRunItemAction", tostring(reason)) end
+        return false
+    end
+
+    if isfunction(action.onCanRun) then
+        canRun, reason = action.onCanRun(item)
+        if not canRun then
+            if diagnostics and lia.DevMode then lia.debug("[Item Action]", item.uniqueID, item:getID(), actionKey, "blocked by onCanRun", tostring(reason)) end
+            return false
+        end
+    end
+
+    if diagnostics and lia.DevMode then lia.debug("[Item Action]", item.uniqueID, item:getID(), actionKey, "allowed") end
+    return true
+end
+
 local DefaultFunctions = {
     drop = {
         tip = "Drops the item.",

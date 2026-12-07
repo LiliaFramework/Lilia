@@ -850,8 +850,7 @@ function GM:ItemShowEntityMenu(entity)
     tempItem.entity = entity
     for key, fn in SortedPairs(itemTable.functions) do
         if key == "combine" then continue end
-        if hook.Run("CanRunItemAction", tempItem, key) == false then continue end
-        if isfunction(fn.onCanRun) and not fn.onCanRun(tempItem) then continue end
+        if not lia.item.canShowAction(tempItem, key, fn, true) then continue end
         liaItemDermaMenu:AddOption(tostring(fn.name or key), function()
             if fn.sound then surface.PlaySound(fn.sound) end
             if not fn.onClick or fn.onClick(tempItem) ~= false then

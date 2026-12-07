@@ -360,14 +360,12 @@ function MENU:addFooterAction(label, callback, primary)
     return button
 end
 
-function MENU:getAvailableItemActions(item)
+function MENU:getAvailableItemActions(item, diagnostics)
     local actions = {}
     if not item then return actions end
     item.player = LocalPlayer()
     for actionKey, action in SortedPairs(item.functions or {}) do
-        local canRun = hook.Run("CanRunItemAction", item, actionKey) ~= false
-        if canRun and isfunction(action.onCanRun) then canRun = action.onCanRun(item) end
-        if canRun then
+        if lia.item.canShowAction(item, actionKey, action, diagnostics) then
             actions[#actions + 1] = {
                 key = actionKey,
                 action = action
@@ -384,6 +382,7 @@ function MENU:openMultiActionMenu(actionKey, action, item)
     local options = action.multiOptions
     if isfunction(options) then options = options(item, LocalPlayer()) end
     if not istable(options) then
+        if lia.DevMode then lia.debug("[Item Action]", item.uniqueID, item:getID(), actionKey, "missing or invalid multiOptions") end
         item.player = nil
         return
     end
@@ -398,7 +397,9 @@ function MENU:openMultiActionMenu(actionKey, action, item)
 
             menu:AddOption(tostring(optionKey), buildActionInvoker(self, actionKey, action, item, subOption, optionKey), "icon16/brick.png")
         elseif istable(option) then
-            local canRun = not isfunction(option[2]) or option[2](item, LocalPlayer())
+            local canRun, reason = true
+            if isfunction(option[2]) then canRun, reason = option[2](item, LocalPlayer()) end
+            if not canRun and lia.DevMode then lia.debug("[Item Action]", item.uniqueID, item:getID(), actionKey, optionKey, "blocked by sub-option predicate", tostring(reason)) end
             if canRun then
                 local subOption = {
                     name = option.name or optionKey,
@@ -417,8 +418,12 @@ end
 
 function MENU:openItemActionMenu(item)
     if not item then return end
-    local actions = self:getAvailableItemActions(item)
-    if #actions == 0 then return end
+    if lia.DevMode then lia.debug("[Item Menu]", item.uniqueID, item:getID(), "grid", "entityValid=", IsValid(item.entity), "equip=", item:getData("equip", false), "actions=", table.Count(item.functions or {})) end
+    local actions = self:getAvailableItemActions(item, true)
+    if #actions == 0 then
+        if lia.DevMode then lia.debug("[Item Menu]", item.uniqueID, item:getID(), "no available actions") end
+        return
+    end
     local menu = lia.derma.dermaMenu()
     for _, actionInfo in ipairs(actions) do
         local actionKey = actionInfo.key

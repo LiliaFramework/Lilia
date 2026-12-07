@@ -92,20 +92,25 @@ function PANEL:openActionMenu()
     local itemTable = self.itemTable
     assert(itemTable, "Cannot open action menu for invalid item")
     itemTable.player = LocalPlayer()
+    if lia.DevMode then lia.debug("[Item Menu]", itemTable.uniqueID, itemTable:getID(), "icon", "entityValid=", IsValid(itemTable.entity), "equip=", itemTable:getData("equip", false), "actions=", table.Count(itemTable.functions)) end
     local menu = lia.derma.dermaMenu()
     if hook.Run("OnCreateItemInteractionMenu", self, menu, itemTable) then
+        if lia.DevMode then lia.debug("[Item Menu]", itemTable.uniqueID, itemTable:getID(), "blocked by OnCreateItemInteractionMenu") end
         if IsValid(menu) then menu:Remove() end
         return
     end
 
     for k, v in SortedPairs(itemTable.functions) do
-        if hook.Run("CanRunItemAction", itemTable, k) == false or isfunction(v.onCanRun) and not v.onCanRun(itemTable) then continue end
+        if not lia.item.canShowAction(itemTable, k, v, true) then continue end
         local isMulti = v.isMulti or (v.multiOptions and (istable(v.multiOptions) or isfunction(v.multiOptions)))
         if isMulti then
             local subMenu = menu:AddSubMenu(tostring(v.name or k), buildActionFunc(v, k, itemTable), v.icon or "icon16/brick.png")
             local options = v.multiOptions
             if isfunction(options) then options = options(itemTable, LocalPlayer()) end
-            if not options then return end
+            if not options then
+                if lia.DevMode then lia.debug("[Item Action]", itemTable.uniqueID, itemTable:getID(), k, "missing multiOptions") end
+                return
+            end
             for optionKey, optionFunc in pairs(options) do
                 if isfunction(optionFunc) then
                     local subOption = {
@@ -115,7 +120,13 @@ function PANEL:openActionMenu()
 
                     subMenu:AddOption(tostring(optionKey), buildActionFunc(v, k, itemTable, subOption, optionKey), "icon16/brick.png")
                 elseif istable(optionFunc) then
-                    if isfunction(optionFunc[2]) and not optionFunc[2](itemTable, LocalPlayer()) then continue end
+                    if isfunction(optionFunc[2]) then
+                        local canRun, reason = optionFunc[2](itemTable, LocalPlayer())
+                        if not canRun then
+                            if lia.DevMode then lia.debug("[Item Action]", itemTable.uniqueID, itemTable:getID(), k, optionKey, "blocked by sub-option predicate", tostring(reason)) end
+                            continue
+                        end
+                    end
                     local subOption = {
                         name = optionFunc.name or optionKey,
                         onRun = optionFunc[1] or optionFunc.onRun,

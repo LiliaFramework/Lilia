@@ -61,7 +61,11 @@ ITEM.functions.Unequip = {
         if item.onUnequipWeapon then item:onUnequipWeapon(client, weapon) end
         return false
     end,
-    onCanRun = function(item) return not IsValid(item.entity) and item:getData("equip", false) end
+    onCanRun = function(item)
+        if IsValid(item.entity) then return false, "item has a valid world entity" end
+        if not item:getData("equip", false) then return false, "weapon is not equipped" end
+        return true
+    end
 }
 
 ITEM.functions.Equip = {
@@ -100,7 +104,11 @@ ITEM.functions.Equip = {
         end
         return false
     end,
-    onCanRun = function(item) return not IsValid(item.entity) and not item:getData("equip", false) end
+    onCanRun = function(item)
+        if IsValid(item.entity) then return false, "item has a valid world entity" end
+        if item:getData("equip", false) then return false, "weapon is already equipped" end
+        return true
+    end
 }
 
 function ITEM:OnCanBeTransfered(_, newInventory)
