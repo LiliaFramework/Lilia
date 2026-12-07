@@ -1035,8 +1035,6 @@ end
 
 local function AddCommandToMenu(menu, data, key, tgt, name, stores)
     local cl = LocalPlayer()
-    local can = lia.command.hasAccess(cl, key, data)
-    if not can then return end
     local cat = data.AdminStick.Category
     local sub = data.AdminStick.SubCategory
     local buttonText = data.AdminStick.ButtonText or name
@@ -1078,12 +1076,8 @@ local function AddCommandToMenu(menu, data, key, tgt, name, stores)
                         end
 
                         local reasonValue = argData[reasonKey] or ""
-                        local warnCmd = BuildAdminStickCommandString(key, id, argumentDefinitions, {
-                            severity = selectedSeverity,
-                            reason = reasonValue
-                        })
-
-                        cl:ConCommand(warnCmd)
+                        if not IsValid(tgt) or not lia.command.hasAccess(cl, key, data) then return end
+                        lia.command.send(key, id, selectedSeverity, reasonValue)
                         timer.Simple(0.1, function() AdminStickIsOpen = false end)
                     end, {
                         [reasonKey] = ""
@@ -2636,9 +2630,238 @@ local function BuildAdminStickActions(target, commands)
     return actions
 end
 
-function MODULE:OpenAdminStickUI(tgt)
+local function canUseQuickAdminStick(target)
+    local client = LocalPlayer()
+    return IsValid(client) and IsValid(target) and (client:hasPrivilege("alwaysSpawnAdminStick") or client:isStaffOnDuty())
+end
+
+local function ExecuteQuickAdminStickAction(target, action)
+    if not canUseQuickAdminStick(target) then return end
+    if not action.commandKey then
+        if isfunction(action.callback) then action.callback() end
+        return
+    end
+
+    local command = lia.command.list[action.commandKey]
+    if not command or not lia.command.hasAccess(LocalPlayer(), action.commandKey, command) then return end
+    local definitions = action.commandArguments or {}
+    local targetArg = GetAdminStickCommandTargetArgument(target)
+    local function execute(values)
+        if not canUseQuickAdminStick(target) or not lia.command.hasAccess(LocalPlayer(), action.commandKey, command) then return end
+        local arguments = {}
+        if targetArg ~= "" then arguments[#arguments + 1] = targetArg end
+        local missingOptional
+        for _, definition in ipairs(definitions) do
+            local value = values[definition.name]
+            if isstring(value) then value = string.Trim(value) end
+            if value == nil or value == "" then
+                if not definition.optional then
+                    LocalPlayer():notifyError("Missing argument: " .. definition.name)
+                    return
+                end
+                missingOptional = missingOptional or definition.name
+            else
+                if missingOptional then
+                    LocalPlayer():notifyError("Fill in " .. missingOptional .. " before " .. definition.name .. ".")
+                    return
+                end
+                arguments[#arguments + 1] = tostring(value)
+            end
+        end
+
+        lia.command.send(action.commandKey, unpack(arguments))
+    end
+
+    if #definitions == 0 then
+        execute({})
+        return
+    end
+
+    local fields = {}
+    for _, definition in ipairs(definitions) do
+        local fieldType = definition.type
+        if fieldType == "bool" then
+            fieldType = "boolean"
+        elseif fieldType == "table" then
+            local argument = command.arguments[definition.index]
+            local options = argument and argument.options
+            if isfunction(options) then
+                local success, result = pcall(options, LocalPlayer(), targetArg ~= "" and {targetArg} or {})
+                options = success and result or nil
+            end
+            if istable(options) then
+                local choices = {}
+                for key, value in pairs(options) do
+                    choices[#choices + 1] = {isnumber(key) and tostring(value) or tostring(key), value}
+                end
+                table.sort(choices, function(a, b) return a[1] < b[1] end)
+                fieldType = {"table", choices}
+            else
+                fieldType = "string"
+            end
+        elseif fieldType == "float" then
+            fieldType = "number"
+        end
+
+        fields[#fields + 1] = {definition.name, fieldType, definition.optional}
+    end
+
+    lia.derma.requestArguments(action.name, fields, function(success, values)
+        if success and values then execute(values) end
+    end)
+end
+
+local function AddQuickAdminStickPlayerActions(target, actions)
+    local client = LocalPlayer()
+    local character = target:getChar()
+    local information = {
+        {"Copy SteamID", not target:IsBot() and target:SteamID()},
+        {"Copy SteamID64", not target:IsBot() and target:SteamID64()},
+        {"Copy Character ID", character and character:getID()},
+        {"Copy Model", target:GetModel()}
+    }
+
+    for _, entry in ipairs(information) do
+        if entry[2] and entry[2] ~= "" and entry[2] ~= "BOT" then
+            actions[#actions + 1] = {
+                name = entry[1],
+                path = {"Player Information"},
+                icon = "icon16/page_copy.png",
+                callback = function() adminStickCopyText(entry[2]) end
+            }
+        end
+    end
+
+    if not character then return end
+    for _, operation in ipairs({
+        {"plywhitelist", "manageWhitelists", "Whitelists", "Add", "icon16/group_add.png", false},
+        {"plyunwhitelist", "manageWhitelists", "Whitelists", "Remove", "icon16/group_delete.png", false},
+        {"plytransfer", "manageTransfers", "Faction Transfer", nil, "icon16/group.png", true}
+    }) do
+        if client:hasPrivilege(operation[2]) and lia.command.hasAccess(client, operation[1]) then
+            for _, faction in ipairs(collectAdminStickFactions(operation[6])) do
+                if operation[1] ~= "plytransfer" or faction.index ~= character:getFaction() then
+                    actions[#actions + 1] = {
+                        name = faction.name or faction.uniqueID,
+                        path = {"Character Management", operation[3], operation[4]},
+                        icon = operation[5],
+                        callback = function()
+                            if canUseQuickAdminStick(target) and LocalPlayer():hasPrivilege(operation[2]) and lia.command.hasAccess(LocalPlayer(), operation[1]) then
+                                lia.command.send(operation[1], GetIdentifier(target), faction.uniqueID)
+                            end
+                        end
+                    }
+                end
+            end
+        end
+    end
+end
+
+local function PopulateQuickAdminStickMenu(menu, node, root, target)
+    local names = {}
+    for name in pairs(node.children) do names[#names + 1] = name end
+    table.sort(names)
+    for _, name in ipairs(names) do
+        local child = node.children[name]
+        local submenu, option = menu:AddSubMenu(name, nil, GetIconForCategory(name))
+        submenu:SetDeferredBuild(function(panel)
+            PopulateQuickAdminStickMenu(panel, child, root, target)
+        end)
+        option.OnCursorEntered = function(panel)
+            for _, sibling in ipairs(menu.Items) do
+                if IsValid(sibling) and sibling ~= panel and sibling.CloseSubMenu then sibling:CloseSubMenu() end
+            end
+            if not panel:IsSubMenuOpen() then panel:OpenSubMenu() end
+        end
+        option.DoClick = function() option:OnCursorEntered() end
+    end
+
+    table.sort(node.actions, function(a, b) return a.name < b.name end)
+    for _, action in ipairs(node.actions) do
+        menu:AddOption(action.name, function()
+            if not IsValid(root) then return end
+            root:Remove()
+            ExecuteQuickAdminStickAction(target, action)
+        end, action.icon or "icon16/page.png")
+    end
+end
+
+local function OpenQuickAdminStickMenu(target, actions)
+    if target:IsPlayer() then AddQuickAdminStickPlayerActions(target, actions) end
+    local tree = {children = {}, actions = {}}
+    for _, action in ipairs(actions) do
+        if action.name ~= "" and isfunction(action.callback) then
+            local node = tree
+            for _, category in ipairs(action.path or {}) do
+                if category ~= "" then
+                    node.children[category] = node.children[category] or {children = {}, actions = {}}
+                    node = node.children[category]
+                end
+            end
+            node.actions[#node.actions + 1] = action
+        end
+    end
+
+    if not next(tree.children) and #tree.actions == 0 then
+        LocalPlayer().AdminStickTarget = nil
+        LocalPlayer():notifyInfo("No options available")
+        return
+    end
+
+    local menu = lia.derma.dermaMenu()
+    AdminStickMenu = menu
+    AdminStickIsOpen = true
+    AdminStickMenuPositionCache = nil
+    AdminStickMenuOpenTime = CurTime()
+    local baseThink = menu.Think
+    menu.Think = function(panel)
+        if not canUseQuickAdminStick(target) then
+            panel:Remove()
+            return
+        end
+
+        baseThink(panel)
+        if not IsValid(panel) then return end
+        local x, y = panel:GetPos()
+        AdminStickMenuPositionCache = {
+            x = x,
+            y = y,
+            w = panel:GetWide(),
+            h = panel:GetTall(),
+            updateTime = CurTime()
+        }
+    end
+
+    menu.OnRemove = function(panel)
+        if AdminStickMenu ~= panel then return end
+        local client = LocalPlayer()
+        if IsValid(client) then client.AdminStickTarget = nil end
+        AdminStickMenu = nil
+        AdminStickIsOpen = false
+        AdminStickMenuPositionCache = nil
+        hook.Run("OnAdminStickMenuClosed")
+    end
+
+    PopulateQuickAdminStickMenu(menu, tree, menu, target)
+    menu:Open(gui.MouseX(), gui.MouseY())
+end
+
+function MODULE:OpenAdminStickUI(tgt, quick)
     local cl = LocalPlayer()
-    if not IsValid(tgt) or not tgt:isDoor() and not tgt:IsPlayer() then return end
+    if not IsValid(tgt) then return end
+    if not tgt:isDoor() and not tgt:IsPlayer() then
+        if not quick then return end
+        local supported = tgt.isStorageEntity
+        if not supported then
+            for _, data in pairs(lia.command.list) do
+                if istable(data.AdminStick) and data.AdminStick.TargetClass == tgt:GetClass() then
+                    supported = true
+                    break
+                end
+            end
+        end
+        if not supported then return end
+    end
     local hasAlwaysSpawnAdminStick = cl:hasPrivilege("alwaysSpawnAdminStick")
     local isStaffOnDuty = cl:isStaffOnDuty()
     local permission = hasAlwaysSpawnAdminStick or isStaffOnDuty
@@ -2656,17 +2879,17 @@ function MODULE:OpenAdminStickUI(tgt)
     local tgtClass = tgt:GetClass()
     local commands = {}
     for key, data in pairs(lia.command.list) do
-        if data.AdminStick and istable(data.AdminStick) and not data.realCommand then
+        if istable(data.AdminStick) and not data.realCommand then
             local targetClass = data.AdminStick.TargetClass
             if targetClass then
-                if targetClass == "door" and tgt:isDoor() or targetClass == tgtClass then
+                if (targetClass == "door" and tgt:isDoor() or targetClass == tgtClass) and lia.command.hasAccess(cl, key, data) then
                     commands[#commands + 1] = {
                         name = data.AdminStick.Name or key,
                         data = data,
                         key = key
                     }
                 end
-            elseif tgt:IsPlayer() then
+            elseif tgt:IsPlayer() and lia.command.hasAccess(cl, key, data) then
                 commands[#commands + 1] = {
                     name = data.AdminStick.Name or key,
                     data = data,
@@ -2680,6 +2903,12 @@ function MODULE:OpenAdminStickUI(tgt)
     if not hasOptions and hasAdminStickGeneratedLists(tgt) then hasOptions = true end
     if not hasOptions then
         cl:notifyInfo(string.format("No options available"))
+        return
+    end
+
+    cl.AdminStickTarget = tgt
+    if quick then
+        OpenQuickAdminStickMenu(tgt, BuildAdminStickActions(tgt, commands))
         return
     end
 

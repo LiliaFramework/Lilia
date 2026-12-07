@@ -1,16 +1,16 @@
 ﻿local function closeAdminStickMenu()
-    if AdminStickIsOpen and IsValid(AdminStickMenu) then AdminStickMenu:Remove() end
+    if IsValid(AdminStickMenu) then AdminStickMenu:Remove() end
 end
 
 local function isSelfSelectHeld(client)
     return IsValid(client) and (client:KeyDown(IN_SPEED) or input.IsKeyDown(KEY_LSHIFT) or input.IsKeyDown(KEY_RSHIFT))
 end
 
-local function openAdminStickTarget(client, target)
+local function openAdminStickTarget(weapon, client, target)
     if not IsValid(client) or not IsValid(target) then return end
     closeAdminStickMenu()
     client.AdminStickTarget = target
-    hook.Run("OpenAdminStickUI", target)
+    hook.Run("OpenAdminStickUI", target, weapon:GetActiveMode() == "quick")
 end
 
 local function getAdminStickHUDTitle(target)
@@ -273,9 +273,9 @@ end
 
 SWEP:RegisterMode("admin", {
     name = function() return "Administrative Mode" end,
-    PrimaryAttack = function(_, client)
-        if isSelfSelectHeld(client) then return openAdminStickTarget(client, client) end
-        openAdminStickTarget(client, client:GetEyeTrace().Entity)
+    PrimaryAttack = function(weapon, client)
+        if isSelfSelectHeld(client) then return openAdminStickTarget(weapon, client, client) end
+        openAdminStickTarget(weapon, client, client:GetEyeTrace().Entity)
     end,
     SecondaryAttack = function(weapon, client)
         local target = weapon:GetTarget()
@@ -285,9 +285,9 @@ SWEP:RegisterMode("admin", {
             client:notifyError(string.format("You cannot freeze this!"))
         end
     end,
-    Reload = function(_, client)
+    Reload = function(weapon, client)
         if isSelfSelectHeld(client) then
-            openAdminStickTarget(client, client)
+            openAdminStickTarget(weapon, client, client)
         else
             closeAdminStickMenu()
             client.AdminStickTarget = nil
@@ -295,6 +295,13 @@ SWEP:RegisterMode("admin", {
     end,
     OnExit = function() closeAdminStickMenu() end
 })
+
+local quickMode = table.Copy(SWEP:GetModeDefinition("admin"))
+quickMode.name = function() return "Quick Mode" end
+quickMode.CanUse = function(client)
+    return IsValid(client) and (client:hasPrivilege("alwaysSpawnAdminStick") or client:isStaffOnDuty())
+end
+SWEP:RegisterMode("quick", quickMode)
 
 SWEP:RegisterMode("map_configurer", {
     name = function() return "World Configuration" end,
@@ -394,7 +401,7 @@ function SWEP:DrawHUD()
         return
     end
 
-    if mode ~= "admin" then return end
+    if mode ~= "admin" and mode ~= "quick" then return end
     local _, entityRows = self:GetAdminStickHUDInfo()
     local rows = entityRows or {}
     if #rows > 0 then
@@ -408,15 +415,15 @@ function SWEP:DrawHUD()
         value = ("Reload: Switch tool section"):gsub("^.-:%s*", "")
     }
 
-    drawTopRightModeHUD("Administrative Mode", rows)
+    drawTopRightModeHUD(mode == "quick" and "Quick Mode" or "Administrative Mode", rows)
 end
 
 function SWEP:GetAdminStickHUDInfo()
     local client = LocalPlayer()
     if not IsValid(client) or client:GetActiveWeapon() ~= self then return end
     local mode = self:GetActiveMode()
-    if mode ~= "admin" then return end
-    local target = client:GetEyeTrace().Entity
+    if mode ~= "admin" and mode ~= "quick" then return end
+    local target = mode == "quick" and self:GetTarget() or client:GetEyeTrace().Entity
     if not IsValid(target) then return end
     local rows = buildAdminStickHUDRows(client, target)
     if #rows == 0 then
@@ -463,7 +470,15 @@ function SWEP:Reload()
     if self.NextReload and self.NextReload > SysTime() then return end
     self.NextReload = SysTime() + 0.5
     local client = LocalPlayer()
-    if not isSelfSelectHeld(client) and self:CycleMode() then return end
+    if not isSelfSelectHeld(client) then
+        if self:GetActiveMode() == "quick" and IsValid(AdminStickMenu) then
+            closeAdminStickMenu()
+            client.AdminStickTarget = nil
+            return
+        end
+
+        if self:CycleMode() then return end
+    end
     local _, mode = self:GetActiveMode()
     if mode and mode.Reload then mode.Reload(self, client) end
 end
