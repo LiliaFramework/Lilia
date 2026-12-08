@@ -2862,11 +2862,7 @@ local function AddQuickAdminStickPlayerActions(target, actions)
                     name = faction.name or faction.uniqueID,
                     path = {"Factions", "Transfer"},
                     icon = "icon16/group.png",
-                    callback = function()
-                        if canUseQuickAdminStick(target) and LocalPlayer():hasPrivilege("manageTransfers") and lia.command.hasAccess(LocalPlayer(), "plytransfer") then
-                            lia.command.send("plytransfer", GetIdentifier(target), factionID)
-                        end
-                    end
+                    callback = function() if canUseQuickAdminStick(target) and LocalPlayer():hasPrivilege("manageTransfers") and lia.command.hasAccess(LocalPlayer(), "plytransfer") then lia.command.send("plytransfer", GetIdentifier(target), factionID) end end
                 }
             end
         end
@@ -2882,11 +2878,7 @@ local function AddQuickAdminStickPlayerActions(target, actions)
                         name = operation[2] .. (faction.name or factionID),
                         path = {"Factions", "Whitelist"},
                         icon = command == "plywhitelist" and "icon16/group_add.png" or "icon16/group_delete.png",
-                        callback = function()
-                            if canUseQuickAdminStick(target) and LocalPlayer():hasPrivilege("manageWhitelists") and lia.command.hasAccess(LocalPlayer(), command) then
-                                lia.command.send(command, GetIdentifier(target), factionID)
-                            end
-                        end
+                        callback = function() if canUseQuickAdminStick(target) and LocalPlayer():hasPrivilege("manageWhitelists") and lia.command.hasAccess(LocalPlayer(), command) then lia.command.send(command, GetIdentifier(target), factionID) end end
                     }
                 end
             end
@@ -2908,9 +2900,7 @@ local function AddQuickAdminStickPlayerActions(target, actions)
                     callback = function()
                         if canUseQuickAdminStick(target) and LocalPlayer():hasPrivilege("manageTransfers") and lia.command.hasAccess(LocalPlayer(), "setclass") then
                             local currentCharacter = target:getChar()
-                            if currentCharacter and currentCharacter:getFaction() == classFaction then
-                                lia.command.send("setclass", GetIdentifier(target), classID)
-                            end
+                            if currentCharacter and currentCharacter:getFaction() == classFaction then lia.command.send("setclass", GetIdentifier(target), classID) end
                         end
                     end
                 }
