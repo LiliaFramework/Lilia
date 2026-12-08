@@ -1642,7 +1642,7 @@ function ADMIN_STICK_PANEL:Think()
         return
     end
 
-    if self.activeCategory == "Door Access" and self.target.isDoor and self.target:isDoor() then self:RefreshDoorAccessState() end
+    if self.activeCategory == "doorAccess" and self.target.isDoor and self.target:isDoor() then self:RefreshDoorAccessState() end
     if (self.activeCategory == "playerWhitelists" or self.activeCategory == "playerFactionTransfer") and self.target:IsPlayer() and (self.nextPlayerStateRequest or 0) <= CurTime() then
         self.nextPlayerStateRequest = CurTime() + 1.5
         requestAdminStickPlayerState(self.target)
@@ -2370,7 +2370,7 @@ function ADMIN_STICK_PANEL:BuildCategories()
             isDoorAccess = true
         }
 
-        self.categoryOrder[#self.categoryOrder + 1] = "Door Access"
+        self.categoryOrder[#self.categoryOrder + 1] = "doorAccess"
     end
 
     if IsValid(self.target) and self.target:IsPlayer() then
@@ -2420,6 +2420,7 @@ end
 
 function ADMIN_STICK_PANEL:CreateCategoryButton(category)
     local data = self.categories[category]
+    if not data then return end
     local button = self.categoryList:Add("DButton")
     button:Dock(TOP)
     button:SetTall(48)
@@ -2447,7 +2448,7 @@ function ADMIN_STICK_PANEL:CreateCategoryButton(category)
 end
 
 function ADMIN_STICK_PANEL:RebuildActions()
-    local isDoorAccess = self.activeCategory == "Door Access"
+    local isDoorAccess = self.activeCategory == "doorAccess"
     local isPlayerWhitelists = self.activeCategory == "playerWhitelists"
     local isPlayerFactionTransfer = self.activeCategory == "playerFactionTransfer"
     local isPlayerClassTransfer = self.activeCategory == "playerClassTransfer"
