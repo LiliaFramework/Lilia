@@ -7,24 +7,15 @@ on:
     tags-ignore:
       - release
 
+concurrency:
+  group: lilia-ci-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
-  actions: write
-  checks: write
-  contents: write
-  deployments: write
-  id-token: write
-  issues: write
-  discussions: write
-  packages: write
-  pages: write
-  pull-requests: write
-  repository-projects: write
-  security-events: write
-  statuses: write
+  contents: read
 
 jobs:
-  linter:
-    if: github.repository == 'LiliaFramework/Lilia' && github.ref == 'refs/heads/main'
+  lint:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -70,51 +61,16 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  linter-non-main:
-    if: github.repository != 'LiliaFramework/Lilia'
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-      - name: Install Lua 5.2 and LuaRocks
-        run: |
-          sudo apt-get update -y
-          sudo apt-get install -y lua5.2 liblua5.2-dev luarocks
-          lua5.2 -v
-          luarocks --lua-version=5.2 --version
-      - run: |
-          sudo luarocks --lua-version=5.2 install luafilesystem
-          sudo luarocks --lua-version=5.2 install argparse
-      - run: |
-          wget -O glualint.zip https://github.com/FPtje/GLuaFixer/releases/download/1.29.0/glualint-1.29.0-x86_64-linux.zip
-          unzip glualint.zip
-          chmod +x glualint
-          sudo mv glualint /usr/local/bin/
-          rm glualint.zip
-      - uses: actions/checkout@v7
-        with:
-          repository: LiliaFramework/GluaCheck
-          path: luacheck
-      - run: |
-          cd luacheck
-          sudo luarocks --lua-version=5.2 make
-      - run: |
-          luacheck gamemode \
-            --no-global \
-            --no-max-line-length \
-            --no-self \
-            --no-max-code-line-length \
-            --no-max-string-line-length \
-            --no-max-comment-line-length \
-            --no-max-cyclomatic-complexity \
-            --no-unused-args
-
-  compute-version:
+  prepare:
+    permissions:
+      contents: write
     if: github.repository == 'LiliaFramework/Lilia' && github.ref == 'refs/heads/main'
-    needs: linter
+    needs: lint
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.calc_version.outputs.version }}
       valid_count: ${{ steps.calc_version.outputs.valid_count }}
+      commit_sha: ${{ steps.publish_source.outputs.commit_sha }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -133,18 +89,9 @@ jobs:
           fi
           VERSION_FLOAT=$(echo "$MAJOR.$MINOR$PATCH" | sed 's/^0*//' | sed 's/\.$/.0/')
           echo "version=$VERSION_FLOAT" >> "$GITHUB_OUTPUT"
+          echo "VERSION=$VERSION_FLOAT" >> "$GITHUB_ENV"
           echo "valid_count=$VALID_COUNT" >> "$GITHUB_OUTPUT"
 
-  update-shared-version:
-    if: github.repository == 'LiliaFramework/Lilia' && github.ref == 'refs/heads/main'
-    needs: compute-version
-    runs-on: ubuntu-latest
-    env:
-      VERSION: ${{ needs.compute-version.outputs.version }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
       - id: skip_docs_regen
         run: |
           if [ -f .skip-docs-regeneration ]; then
@@ -186,7 +133,7 @@ jobs:
           echo "{\"version\":\"${VERSION}\"}" > documentation/docs/versioning/lilia.json
       - if: ${{ steps.skip_docs_regen.outputs.present != 'true' }}
         run: |
-          # Clean existing documentation before regenerating
+
           rm -rf documentation/docs/development/meta
           rm -rf documentation/docs/development/libraries
           rm -rf documentation/docs/development/hooks
@@ -204,26 +151,22 @@ jobs:
       - if: ${{ steps.skip_docs_regen.outputs.present != 'true' }}
         run: |
           echo "=== Fetching Modules Documentation ==="
-          # Create modules directory if it doesn't exist
+
           mkdir -p documentation/docs/modules
-          
-          # Fetch modules documentation from LiliaFramework/Modules repository
+
           echo "Fetching modules documentation from LiliaFramework/Modules..."
           curl -L -o modules_docs.zip https://github.com/LiliaFramework/Modules/archive/refs/heads/module-markdown.zip
-          
-          # Extract the zip file
+
           unzip -q modules_docs.zip
-          
-          # Copy the modules documentation to the correct location
+
           cp -r Modules-module-markdown/documentation/modules/* documentation/docs/modules/
-          
-          # Copy versioning files from Modules repository if they exist
-          # Ensure the target directory exists (lilia.json was already created here)
+
+
           mkdir -p documentation/docs/versioning
           if [ -d "Modules-module-markdown/documentation/docs/versioning" ]; then
             echo "Found Modules versioning directory, copying files to documentation/docs/versioning..."
             ls -la Modules-module-markdown/documentation/docs/versioning/ || true
-            # Copy all files from Modules versioning, preserving existing lilia.json if Modules doesn't have one
+
             cp -r Modules-module-markdown/documentation/docs/versioning/* documentation/docs/versioning/ 2>&1 || true
             echo "Modules versioning files successfully placed in documentation/docs/versioning/"
             ls -la documentation/docs/versioning/ || true
@@ -233,15 +176,15 @@ jobs:
             find Modules-module-markdown -type d -name "versioning" 2>/dev/null || echo "No versioning directories found"
             echo "Note: lilia.json should already exist in documentation/docs/versioning/"
           fi
-          
-          # Clean up temporary files
+
           rm -rf modules_docs.zip Modules-module-markdown
           
           echo "Modules documentation successfully placed in documentation/docs/modules/"
       - if: ${{ steps.skip_docs_regen.outputs.present == 'true' }}
         run: |
           echo "Skipping documentation regeneration because .skip-docs-regeneration is present."
-      - run: |
+      - id: publish_source
+        run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add gamemode documentation
@@ -249,14 +192,18 @@ jobs:
             git commit -m "Successfully updated workshop Lilia to ${VERSION}"
             git push origin HEAD:main
           fi
+          echo "commit_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   release:
+    outputs:
+      github_status: ${{ steps.github_release.outcome }}
+      steam_status: ${{ steps.steam_release.outcome }}
     if: github.repository == 'LiliaFramework/Lilia' && github.ref == 'refs/heads/main'
-    needs: [compute-version, update-shared-version]
+    needs: prepare
     runs-on: ubuntu-latest
     env:
-      VERSION: ${{ needs.compute-version.outputs.version }}
-      VALID_COUNT: ${{ needs.compute-version.outputs.valid_count }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      VALID_COUNT: ${{ needs.prepare.outputs.valid_count }}
       GITHUB_TOKEN: ${{ secrets.LiliaGitSecret }}
       GH_TOKEN: ${{ secrets.LiliaGitSecret }}
       STEAM_USERNAME: ${{ secrets.STEAM_USERNAME }}
@@ -265,7 +212,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          ref: main
+          ref: ${{ needs.prepare.outputs.commit_sha }}
       - run: |
           rm -rf addon
           mkdir -p addon/gamemodes/lilia
@@ -299,11 +246,13 @@ jobs:
                 "https://api.github.com/repos/${{ github.repository }}/git/refs/tags/$tag"
             fi
           done
-      - run: |
+      - name: Publish GitHub release
+        id: github_release
+        run: |
           gh release create release lilia.zip \
             --repo "${{ github.repository }}" \
             --title "Lilia ${VERSION}" \
-            --target main
+            --target "${{ needs.prepare.outputs.commit_sha }}"
       - run: |
           cat > /tmp/addon.json <<EOF
           {
@@ -338,7 +287,9 @@ jobs:
             "changenote" "${CHANGELOG_CONTENT}"
           }
           EOF
-      - run: |
+      - name: Publish Steam Workshop item
+        id: steam_release
+        run: |
           ~/Steam/steamcmd.sh +login $STEAM_USERNAME $STEAM_PASSWORD +workshop_build_item $(pwd -P)/workshop.vdf +quit
       - if: failure()
         run: |
@@ -356,84 +307,16 @@ jobs:
 
   deploy-pages:
     if: github.repository == 'LiliaFramework/Lilia' && github.ref == 'refs/heads/main'
-    needs: [compute-version, release]
+    needs: prepare
     runs-on: ubuntu-latest
     env:
-      VERSION: ${{ needs.compute-version.outputs.version }}
+      VERSION: ${{ needs.prepare.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: true
           fetch-depth: 0
-      - id: skip_docs_regen
-        run: |
-          if [ -f .skip-docs-regeneration ]; then
-            echo "present=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "present=false" >> "$GITHUB_OUTPUT"
-          fi
-      - run: |
-          git pull origin main
-      - run: |
-          sudo apt-get update -y
-          sudo apt-get install -y rsync wget
-      - if: ${{ steps.skip_docs_regen.outputs.present != 'true' }}
-        run: |
-          # Clean existing documentation before regenerating
-          rm -rf documentation/docs/development/meta
-          rm -rf documentation/docs/development/libraries
-          rm -rf documentation/docs/development/hooks
-          rm -rf documentation/docs/modules
-          rm -rf documentation/docs/compatibility
-      - if: ${{ steps.skip_docs_regen.outputs.present != 'true' }}
-        run: |
-           python3 scripts/generate_docs.py meta --force
-           python3 scripts/generate_docs.py library --force
-           python3 scripts/generate_docs.py hooks --force
-           python3 scripts/generate_docs.py compatibility --force
-           python3 scripts/generate_docs.py about --force
-      - run: |
-          python3 scripts/remove_comments.py gamemode
-      - if: ${{ steps.skip_docs_regen.outputs.present != 'true' }}
-        run: |
-          echo "=== Fetching Modules Documentation ==="
-          # Create modules directory if it doesn't exist
-          mkdir -p documentation/docs/modules
-          
-          # Fetch modules documentation from LiliaFramework/Modules repository
-          echo "Fetching modules documentation from LiliaFramework/Modules..."
-          curl -L -o modules_docs.zip https://github.com/LiliaFramework/Modules/archive/refs/heads/module-markdown.zip
-          
-          # Extract the zip file
-          unzip -q modules_docs.zip
-          
-          # Copy the modules documentation to the correct location
-          cp -r Modules-module-markdown/documentation/modules/* documentation/docs/modules/
-          
-          # Copy versioning files from Modules repository if they exist
-          # Ensure the target directory exists (lilia.json was already created here)
-          mkdir -p documentation/docs/versioning
-          if [ -d "Modules-module-markdown/documentation/docs/versioning" ]; then
-            echo "Found Modules versioning directory, copying files to documentation/docs/versioning..."
-            ls -la Modules-module-markdown/documentation/docs/versioning/ || true
-            # Copy all files from Modules versioning, preserving existing lilia.json if Modules doesn't have one
-            cp -r Modules-module-markdown/documentation/docs/versioning/* documentation/docs/versioning/ 2>&1 || true
-            echo "Modules versioning files successfully placed in documentation/docs/versioning/"
-            ls -la documentation/docs/versioning/ || true
-          else
-            echo "Warning: Modules versioning directory not found at Modules-module-markdown/documentation/docs/versioning"
-            echo "Checking extracted structure..."
-            find Modules-module-markdown -type d -name "versioning" 2>/dev/null || echo "No versioning directories found"
-            echo "Note: lilia.json should already exist in documentation/docs/versioning/"
-          fi
-          
-          # Clean up temporary files
-          rm -rf modules_docs.zip Modules-module-markdown
-          
-          echo "Modules documentation successfully placed in documentation/docs/modules/"
-      - if: ${{ steps.skip_docs_regen.outputs.present == 'true' }}
-        run: |
-          echo "Skipping documentation regeneration because .skip-docs-regeneration is present."
+          ref: ${{ needs.prepare.outputs.commit_sha }}
       - uses: actions/checkout@v7
         with:
           repository: LiliaFramework/LiliaFramework.github.io
@@ -457,7 +340,7 @@ jobs:
 
   notify-discord:
     if: ${{ always() && github.repository == 'LiliaFramework/Lilia' && github.ref == 'refs/heads/main' }}
-    needs: [linter, compute-version, update-shared-version, release, deploy-pages]
+    needs: [lint, prepare, release, deploy-pages]
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -472,11 +355,13 @@ jobs:
       - name: Send development report
         env:
           WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-          LINT_STATUS: ${{ needs.linter.result }}
-          VERSION_STATUS: ${{ needs.update-shared-version.result }}
+          LINT_STATUS: ${{ needs.lint.result }}
+          VERSION_STATUS: ${{ needs.prepare.result }}
           RELEASE_STATUS: ${{ needs.release.result }}
+          GITHUB_RELEASE_STATUS: ${{ needs.release.outputs.github_status }}
+          STEAM_RELEASE_STATUS: ${{ needs.release.outputs.steam_status }}
           DOCS_STATUS: ${{ needs.deploy-pages.result }}
-          VERSION: ${{ needs.compute-version.outputs.version }}
+          VERSION: ${{ needs.prepare.outputs.version }}
           COMMIT_CHANGE: ${{ github.event.head_commit.message }}
         shell: bash
         run: |
@@ -531,13 +416,15 @@ jobs:
             --arg lint "$(status_label "$LINT_STATUS")" \
             --arg version_status "$(status_label "$VERSION_STATUS")" \
             --arg release "$(status_label "$RELEASE_STATUS")" \
+            --arg github_release "$(status_label "$GITHUB_RELEASE_STATUS")" \
+            --arg steam_release "$(status_label "$STEAM_RELEASE_STATUS")" \
             --arg docs "$(status_label "$DOCS_STATUS")" \
             --arg version "${VERSION:-Not assigned}" \
             --arg change "${COMMIT_CHANGE:0:1024}" \
             --arg actor "$GITHUB_ACTOR" \
             --arg report "$REPORT" \
             --arg url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
-            '{username:"Lilia Development Bot",avatar_url:"https://avatars.githubusercontent.com/u/148652302?v=4",allowed_mentions:{parse:[]},embeds:[{title:$title,description:($description+"\n\n"+$report),color:$color,url:$url,fields:[{name:"Code Checks",value:$lint,inline:true},{name:"Version Update",value:$version_status,inline:true},{name:"Framework Release",value:$release,inline:true},{name:"Documentation",value:$docs,inline:true},{name:"Version",value:$version,inline:true},{name:"Contributor",value:$actor,inline:true},{name:"Commit Change",value:(if $change == "" then "Manual workflow run" else $change end)}],footer:{text:"Lilia Framework • Automated Development Reports"},timestamp:(now|todateiso8601)}]}')"
+            '{username:"Lilia Development Bot",avatar_url:"https://avatars.githubusercontent.com/u/148652302?v=4",allowed_mentions:{parse:[]},embeds:[{title:$title,description:($description+"\n\n"+$report),color:$color,url:$url,fields:[{name:"Code Checks",value:$lint,inline:true},{name:"Version Update",value:$version_status,inline:true},{name:"Framework Release",value:$release,inline:true},{name:"GitHub Release",value:$github_release,inline:true},{name:"Steam Workshop",value:$steam_release,inline:true},{name:"Documentation",value:$docs,inline:true},{name:"Version",value:$version,inline:true},{name:"Contributor",value:$actor,inline:true},{name:"Commit Change",value:(if $change == "" then "Manual workflow run" else $change end)}],footer:{text:"Lilia Framework • Automated Development Reports"},timestamp:(now|todateiso8601)}]}')"
 
           if [[ "$(wc -c < lint-issues.txt)" -gt 2500 && "$(wc -c < lint-issues.txt)" -le 8000000 ]]; then
             curl --fail --silent --show-error --output /dev/null --max-time 30 \
