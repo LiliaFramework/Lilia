@@ -359,7 +359,7 @@ function SWEP:GetDebugHUDInfo()
     return "Debug Mode", buildDebugHUDRows(client)
 end
 
-local function drawTopRightModeHUD(title, rows, compact)
+local function drawTopRightModeHUD(title, rows)
     lia.derma.drawBoxWithText(nil, ScrW() - 24, 24, {
         title = title,
         rows = rows,
@@ -368,9 +368,8 @@ local function drawTopRightModeHUD(title, rows, compact)
         textAlignX = TEXT_ALIGN_RIGHT,
         textAlignY = TEXT_ALIGN_TOP,
         backgroundColor = Color(25, 28, 35, 235),
-        borderRadius = compact and 6 or 12,
-        padding = compact and 12 or 18,
-        maxWidth = compact and math.min(340, ScrW() - 48) or nil,
+        borderRadius = 12,
+        padding = 18,
         blur = {
             enabled = true,
             amount = 4,
@@ -378,7 +377,7 @@ local function drawTopRightModeHUD(title, rows, compact)
             alpha = 200
         },
         shadow = {
-            enabled = not compact,
+            enabled = true,
             offsetX = 12,
             offsetY = 12,
             color = Color(0, 0, 0, 170)
@@ -422,7 +421,7 @@ function SWEP:DrawHUD()
         value = mode == "quick" and IsValid(AdminStickMenu) and "Close menu" or "Switch tool section"
     }
 
-    drawTopRightModeHUD(mode == "quick" and "Quick Mode" or "Administrative Mode", rows, mode == "quick")
+    drawTopRightModeHUD(mode == "quick" and "Quick Mode" or "Administrative Mode", rows)
 end
 
 function SWEP:GetAdminStickHUDInfo()

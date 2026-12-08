@@ -1885,6 +1885,115 @@ function ADMIN_STICK_PANEL:BuildPlayerFactionTransferPanel()
     end
 end
 
+function ADMIN_STICK_PANEL:BuildPlayerClassTransferPanel()
+    if not IsValid(self.accessScroll) then return end
+    self.accessScroll:Clear()
+    local header = self.accessScroll:Add("DPanel")
+    header:Dock(TOP)
+    header:SetTall(98)
+    header:DockMargin(0, 0, 0, 14)
+    header.Paint = function(_, w, h)
+        local accent = getAdminStickTheme()
+        drawAdminStickPanel(0, 0, w, h, 8, Color(5, 18, 23, 220), Color(accent.r, accent.g, accent.b, 80))
+        draw.SimpleText("CLASS TRANSFER", "LiliaFont.30", 16, 12, Color(242, 247, 247), TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
+        draw.SimpleText("Choose a class from this character's current faction.", "LiliaFont.17", 16, 52, Color(165, 187, 188), TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
+        surface.SetDrawColor(accent.r, accent.g, accent.b, 42)
+        surface.DrawRect(16, h - 2, w - 32, 2)
+    end
+
+    local targetCharacter = IsValid(self.target) and self.target:getChar()
+    if not targetCharacter then
+        local message = self.accessScroll:Add("DLabel")
+        message:Dock(TOP)
+        message:SetTall(38)
+        message:SetFont("LiliaFont.18")
+        message:SetTextColor(Color(180, 202, 204))
+        message:SetText("The target has no character.")
+        message:SetContentAlignment(4)
+        return
+    end
+
+    local targetFaction = targetCharacter:getFaction()
+    local currentClass = targetCharacter:getClass()
+    local classes = lia.faction.getClasses(targetFaction)
+    table.sort(classes, function(a, b) return tostring(a.name or a.uniqueID or "") < tostring(b.name or b.uniqueID or "") end)
+    local hasClasses = false
+    for _, class in ipairs(classes) do
+        if class.faction == targetFaction then
+            hasClasses = true
+            local isCurrent = currentClass == class.index
+            local classRow = self.accessScroll:Add("DPanel")
+            classRow:Dock(TOP)
+            classRow:DockMargin(0, 0, 0, 12)
+            classRow:DockPadding(14, 14, 14, 14)
+            classRow:SetTall(82)
+            classRow.hoverAlpha = 0
+            classRow.Paint = function(panel, w, h)
+                local accent = getAdminStickTheme()
+                local hovered = panel:IsHovered()
+                panel.hoverAlpha = math.Approach(panel.hoverAlpha, hovered and 1 or 0, FrameTime() * 5)
+                drawAdminStickPanel(0, 0, w, h, 8, hovered and Color(12, 28, 34, 235) or Color(9, 24, 29, 228), Color(accent.r, accent.g, accent.b, 68 + panel.hoverAlpha * 24))
+                surface.SetDrawColor(255, 255, 255, 8 + panel.hoverAlpha * 8)
+                surface.DrawOutlinedRect(0, 0, w, h, 1)
+            end
+
+            local actionWrap = classRow:Add("DPanel")
+            actionWrap:Dock(RIGHT)
+            actionWrap:SetWide(132)
+            actionWrap.Paint = function() end
+            local action = actionWrap:Add("DButton")
+            action:Dock(FILL)
+            action:DockMargin(8, 10, 0, 10)
+            action:SetText("")
+            action:SetEnabled(not isCurrent)
+            action.Paint = function(button, w, h)
+                local hovered = button:IsHovered()
+                local color = isCurrent and Color(95, 115, 120) or getAdminStickTheme()
+                drawAdminStickPanel(0, 0, w, h, 6, hovered and Color(color.r, color.g, color.b, 35) or Color(8, 28, 33, 230), Color(color.r, color.g, color.b, hovered and 170 or 110))
+                draw.SimpleText(isCurrent and "CURRENT" or "TRANSFER", "LiliaFont.17", w * 0.5, h * 0.5, hovered and Color(245, 249, 249) or Color(color.r, color.g, color.b), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            end
+
+            action.DoClick = function()
+                if isCurrent or not IsValid(self.target) then return end
+                local character = self.target:getChar()
+                local client = LocalPlayer()
+                if not character or character:getFaction() ~= targetFaction or class.faction ~= character:getFaction() then return end
+                if not client:hasPrivilege("manageTransfers") or not lia.command.hasAccess(client, "setclass") then return end
+                lia.command.send("setclass", GetIdentifier(self.target), class.uniqueID)
+            end
+
+            local infoWrap = classRow:Add("DPanel")
+            infoWrap:Dock(FILL)
+            infoWrap.Paint = function() end
+            local title = infoWrap:Add("DLabel")
+            title:Dock(TOP)
+            title:DockMargin(0, 0, 0, 2)
+            title:SetTall(24)
+            title:SetFont("LiliaFont.20")
+            title:SetTextColor(getAdminStickTheme())
+            title:SetText(tostring(class.name or class.uniqueID))
+            title:SetContentAlignment(4)
+            local status = infoWrap:Add("DLabel")
+            status:Dock(TOP)
+            status:SetTall(18)
+            status:SetFont("LiliaFont.15")
+            status:SetTextColor(Color(165, 187, 188))
+            status:SetText(isCurrent and "Currently assigned" or "Available in target faction")
+            status:SetContentAlignment(4)
+        end
+    end
+
+    if not hasClasses then
+        local message = self.accessScroll:Add("DLabel")
+        message:Dock(TOP)
+        message:SetTall(38)
+        message:SetFont("LiliaFont.18")
+        message:SetTextColor(Color(180, 202, 204))
+        message:SetText("This faction has no classes.")
+        message:SetContentAlignment(4)
+    end
+end
+
 function ADMIN_STICK_PANEL:BuildDoorAccessPanel()
     if not IsValid(self.accessScroll) then return end
     self.accessScroll:Clear()
@@ -2287,6 +2396,17 @@ function ADMIN_STICK_PANEL:BuildCategories()
 
             self.categoryOrder[#self.categoryOrder + 1] = "playerFactionTransfer"
         end
+
+        if client:hasPrivilege("manageTransfers") and lia.command.hasAccess(client, "setclass") and self.target:getChar() then
+            self.categories.playerClassTransfer = {
+                name = "Class Transfer",
+                icon = GetIconForCategory("class"),
+                count = 0,
+                isPlayerClassTransfer = true
+            }
+
+            self.categoryOrder[#self.categoryOrder + 1] = "playerClassTransfer"
+        end
     end
 
     table.sort(self.categoryOrder, function(a, b) return a < b end)
@@ -2317,7 +2437,7 @@ function ADMIN_STICK_PANEL:CreateCategoryButton(category)
         end
 
         draw.SimpleText(data.name, "LiliaFont.17", 16, h * 0.5, active and Color(245, 249, 249) or Color(215, 228, 228), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-        if not (data.isDoorAccess or data.isPlayerWhitelists or data.isPlayerFactionTransfer) then draw.SimpleText(tostring(data.count), "LiliaFont.15", w - 18, h * 0.5, Color(accent.r, accent.g, accent.b, 220), TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER) end
+        if not (data.isDoorAccess or data.isPlayerWhitelists or data.isPlayerFactionTransfer or data.isPlayerClassTransfer) then draw.SimpleText(tostring(data.count), "LiliaFont.15", w - 18, h * 0.5, Color(accent.r, accent.g, accent.b, 220), TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER) end
     end
 
     button.DoClick = function()
@@ -2330,7 +2450,8 @@ function ADMIN_STICK_PANEL:RebuildActions()
     local isDoorAccess = self.activeCategory == "Door Access"
     local isPlayerWhitelists = self.activeCategory == "playerWhitelists"
     local isPlayerFactionTransfer = self.activeCategory == "playerFactionTransfer"
-    local isSpecialCategory = isDoorAccess or isPlayerWhitelists or isPlayerFactionTransfer
+    local isPlayerClassTransfer = self.activeCategory == "playerClassTransfer"
+    local isSpecialCategory = isDoorAccess or isPlayerWhitelists or isPlayerFactionTransfer or isPlayerClassTransfer
     if IsValid(self.actionPanel) then self.actionPanel:SetVisible(not isSpecialCategory) end
     if IsValid(self.detailPanel) then self.detailPanel:SetVisible(not isSpecialCategory) end
     if IsValid(self.accessPanel) then self.accessPanel:SetVisible(isSpecialCategory) end
@@ -2343,6 +2464,9 @@ function ADMIN_STICK_PANEL:RebuildActions()
         return
     elseif isPlayerFactionTransfer then
         self:BuildPlayerFactionTransferPanel()
+        return
+    elseif isPlayerClassTransfer then
+        self:BuildPlayerClassTransferPanel()
         return
     end
 
@@ -2729,15 +2853,87 @@ local function AddQuickAdminStickPlayerActions(target, actions)
     end
 
     if not character then return end
-    for _, operation in ipairs({{"plywhitelist", "manageWhitelists", "Whitelists", "Add", "icon16/group_add.png", false}, {"plyunwhitelist", "manageWhitelists", "Whitelists", "Remove", "icon16/group_delete.png", false}, {"plytransfer", "manageTransfers", "Faction Transfer", nil, "icon16/group.png", true}}) do
-        if client:hasPrivilege(operation[2]) and lia.command.hasAccess(client, operation[1]) then
-            for _, faction in ipairs(collectAdminStickFactions(operation[6])) do
-                if operation[1] ~= "plytransfer" or faction.index ~= character:getFaction() then
+    if client:hasPrivilege("manageTransfers") and lia.command.hasAccess(client, "plytransfer") then
+        for _, faction in ipairs(collectAdminStickFactions(true)) do
+            if faction.index ~= character:getFaction() then
+                local factionID = faction.uniqueID
+                actions[#actions + 1] = {
+                    name = faction.name or faction.uniqueID,
+                    path = {"Factions", "Transfer"},
+                    icon = "icon16/group.png",
+                    callback = function()
+                        if canUseQuickAdminStick(target) and LocalPlayer():hasPrivilege("manageTransfers") and lia.command.hasAccess(LocalPlayer(), "plytransfer") then
+                            lia.command.send("plytransfer", GetIdentifier(target), factionID)
+                        end
+                    end
+                }
+            end
+        end
+    end
+
+    if client:hasPrivilege("manageWhitelists") then
+        for _, faction in ipairs(collectAdminStickFactions(false)) do
+            for _, operation in ipairs({{"plywhitelist", "Whitelist: "}, {"plyunwhitelist", "Unwhitelist: "}}) do
+                local command = operation[1]
+                local factionID = faction.uniqueID
+                if lia.command.hasAccess(client, command) then
                     actions[#actions + 1] = {
-                        name = faction.name or faction.uniqueID,
-                        path = {"Character Management", operation[3], operation[4]},
-                        icon = operation[5],
-                        callback = function() if canUseQuickAdminStick(target) and LocalPlayer():hasPrivilege(operation[2]) and lia.command.hasAccess(LocalPlayer(), operation[1]) then lia.command.send(operation[1], GetIdentifier(target), faction.uniqueID) end end
+                        name = operation[2] .. (faction.name or factionID),
+                        path = {"Factions", "Whitelist"},
+                        icon = command == "plywhitelist" and "icon16/group_add.png" or "icon16/group_delete.png",
+                        callback = function()
+                            if canUseQuickAdminStick(target) and LocalPlayer():hasPrivilege("manageWhitelists") and lia.command.hasAccess(LocalPlayer(), command) then
+                                lia.command.send(command, GetIdentifier(target), factionID)
+                            end
+                        end
+                    }
+                end
+            end
+        end
+    end
+
+    local targetFaction = character:getFaction()
+    local classWhitelists = character:getClasswhitelists()
+    local classes = lia.faction.getClasses(targetFaction)
+    if client:hasPrivilege("manageTransfers") and lia.command.hasAccess(client, "setclass") then
+        for _, class in ipairs(classes) do
+            if class.faction == targetFaction and class.index ~= character:getClass() then
+                local classID = class.uniqueID
+                local classFaction = class.faction
+                actions[#actions + 1] = {
+                    name = class.name or class.uniqueID,
+                    path = {"Class", "Transfer"},
+                    icon = "icon16/user.png",
+                    callback = function()
+                        if canUseQuickAdminStick(target) and LocalPlayer():hasPrivilege("manageTransfers") and lia.command.hasAccess(LocalPlayer(), "setclass") then
+                            local currentCharacter = target:getChar()
+                            if currentCharacter and currentCharacter:getFaction() == classFaction then
+                                lia.command.send("setclass", GetIdentifier(target), classID)
+                            end
+                        end
+                    end
+                }
+            end
+        end
+    end
+
+    if client:hasPrivilege("manageWhitelists") then
+        for _, class in ipairs(classes) do
+            if class.faction == targetFaction and lia.class.hasWhitelist(class.index) then
+                local command = classWhitelists[class.index] and "classunwhitelist" or "classwhitelist"
+                if lia.command.hasAccess(client, command) then
+                    local classID = class.uniqueID
+                    local classFaction = class.faction
+                    actions[#actions + 1] = {
+                        name = (classWhitelists[class.index] and "Unwhitelist: " or "Whitelist: ") .. (class.name or class.uniqueID),
+                        path = {"Class", "Whitelist"},
+                        icon = classWhitelists[class.index] and "icon16/group_delete.png" or "icon16/group_add.png",
+                        callback = function()
+                            if canUseQuickAdminStick(target) and LocalPlayer():hasPrivilege("manageWhitelists") and lia.command.hasAccess(LocalPlayer(), command) then
+                                local currentCharacter = target:getChar()
+                                if currentCharacter and currentCharacter:getFaction() == classFaction then lia.command.send(command, GetIdentifier(target), classID) end
+                            end
+                        end
                     }
                 end
             end
