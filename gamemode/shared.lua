@@ -1,5 +1,5 @@
 ﻿GM.Name = "Lilia"
-GM.version = 7.646
+GM.version = 7.649
 GM.Author = "Samael"
 GM.Website = "https://discord.gg/esCRH5ckbQ"
 include("core/libraries/core/loader.lua")
