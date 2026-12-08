@@ -51,7 +51,8 @@ jobs:
           cd luacheck
           sudo luarocks --lua-version=5.2 make
       - run: |
-          luacheck gamemode \
+          set -o pipefail
+          luacheck gamemode --formatter plain --codes --no-color \
             --no-global \
             --no-max-line-length \
             --no-self \
@@ -59,7 +60,15 @@ jobs:
             --no-max-string-line-length \
             --no-max-comment-line-length \
             --no-max-cyclomatic-complexity \
-            --no-unused-args
+            --no-unused-args 2>&1 | tee "$RUNNER_TEMP/lilia-lint.log"
+      - name: Save code diagnostics
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: lilia-lint-report
+          path: ${{ runner.temp }}/lilia-lint.log
+          if-no-files-found: ignore
+          retention-days: 7
 
   linter-non-main:
     if: github.repository != 'LiliaFramework/Lilia'
@@ -444,4 +453,96 @@ jobs:
           if ! git diff --cached --quiet; then
             git commit -m "Successfully updated workshop Lilia to ${VERSION}"
             git push origin HEAD:main
+          fi
+
+  notify-discord:
+    if: ${{ always() && github.repository == 'LiliaFramework/Lilia' && github.ref == 'refs/heads/main' }}
+    needs: [linter, compute-version, update-shared-version, release, deploy-pages]
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    steps:
+      - name: Download code diagnostics
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: lilia-lint-report
+          path: lint-report
+
+      - name: Send development report
+        env:
+          WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          LINT_STATUS: ${{ needs.linter.result }}
+          VERSION_STATUS: ${{ needs.update-shared-version.result }}
+          RELEASE_STATUS: ${{ needs.release.result }}
+          DOCS_STATUS: ${{ needs.deploy-pages.result }}
+          VERSION: ${{ needs.compute-version.outputs.version }}
+          COMMIT_CHANGE: ${{ github.event.head_commit.message }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ -z "$WEBHOOK_URL" ]]; then
+            echo "::warning::DISCORD_WEBHOOK_URL is not configured."
+            exit 0
+          fi
+
+          status_label() {
+            case "$1" in
+              success) echo "Passed" ;;
+              failure) echo "Failed" ;;
+              cancelled) echo "Cancelled" ;;
+              *) echo "Not run" ;;
+            esac
+          }
+
+          TITLE="Development Report | Complete"
+          DESCRIPTION="Code checks, framework publishing and documentation completed."
+          COLOR=10181046
+
+          if [[ "$LINT_STATUS" == "failure" || "$VERSION_STATUS" == "failure" || "$RELEASE_STATUS" == "failure" || "$DOCS_STATUS" == "failure" ]]; then
+            TITLE="Development Report | Failed"
+            DESCRIPTION="One or more development stages failed. Open the report for details."
+            COLOR=15158332
+          elif [[ "$LINT_STATUS" != "success" || "$VERSION_STATUS" != "success" || "$RELEASE_STATUS" != "success" || "$DOCS_STATUS" != "success" ]]; then
+            TITLE="Development Report | Incomplete"
+            DESCRIPTION="One or more development stages did not complete."
+            COLOR=15844367
+          fi
+
+          REPORT="No warnings or errors."
+          touch lint-issues.txt
+
+          if [[ "$LINT_STATUS" != "success" ]]; then
+            if [[ -f lint-report/lilia-lint.log ]]; then
+              grep -E '^[[:space:]]*[^[:space:]]+\.lua:[0-9]+(:[0-9]+)?(-[0-9]+)?:[[:space:]]+|^[[:space:]]*(Fatal error|Error):' lint-report/lilia-lint.log > lint-issues.txt || true
+            fi
+            if [[ -s lint-issues.txt ]]; then
+              REPORT="$(head -c 2500 lint-issues.txt | iconv -f UTF-8 -t UTF-8 -c)"
+            else
+              REPORT="Code checks did not complete successfully. See workflow details."
+            fi
+          fi
+
+          PAYLOAD="$(jq -cn \
+            --arg title "$TITLE" \
+            --arg description "$DESCRIPTION" \
+            --argjson color "$COLOR" \
+            --arg lint "$(status_label "$LINT_STATUS")" \
+            --arg version_status "$(status_label "$VERSION_STATUS")" \
+            --arg release "$(status_label "$RELEASE_STATUS")" \
+            --arg docs "$(status_label "$DOCS_STATUS")" \
+            --arg version "${VERSION:-Not assigned}" \
+            --arg change "${COMMIT_CHANGE:0:1024}" \
+            --arg actor "$GITHUB_ACTOR" \
+            --arg report "$REPORT" \
+            --arg url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            '{username:"Lilia Development Bot",avatar_url:"https://avatars.githubusercontent.com/u/148652302?v=4",allowed_mentions:{parse:[]},embeds:[{title:$title,description:($description+"\n\n"+$report),color:$color,url:$url,fields:[{name:"Code Checks",value:$lint,inline:true},{name:"Version Update",value:$version_status,inline:true},{name:"Framework Release",value:$release,inline:true},{name:"Documentation",value:$docs,inline:true},{name:"Version",value:$version,inline:true},{name:"Contributor",value:$actor,inline:true},{name:"Commit Change",value:(if $change == "" then "Manual workflow run" else $change end)}],footer:{text:"Lilia Framework • Automated Development Reports"},timestamp:(now|todateiso8601)}]}')"
+
+          if [[ "$(wc -c < lint-issues.txt)" -gt 2500 && "$(wc -c < lint-issues.txt)" -le 8000000 ]]; then
+            curl --fail --silent --show-error --output /dev/null --max-time 30 \
+              -F "payload_json=$PAYLOAD" -F "files[0]=@lint-issues.txt;type=text/plain" "$WEBHOOK_URL?wait=true"
+          else
+            curl --fail --silent --show-error --output /dev/null --max-time 30 \
+              -H "Content-Type: application/json" --data-binary "$PAYLOAD" "$WEBHOOK_URL?wait=true"
           fi
