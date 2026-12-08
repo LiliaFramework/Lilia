@@ -86,6 +86,7 @@ Contributions to the framework and documentation are welcome.
 Please review [Code_Of_Conduct.md](./Code_Of_Conduct.md) before contributing.
 
 ## License
+
 Lilia is distributed under the GNU General Public License v3.0.
 
 See [License](./License) for details.
